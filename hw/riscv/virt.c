@@ -100,7 +100,7 @@ static const MemMapEntry virt_memmap[] = {
     [VIRT_RPMI_DOORBELL] = { 0x1000a000,        0x3000 },
     [VIRT_RPMI_FCM] =     { 0x1000d000,        0x9000 },
     [VIRT_VIRTIO] =       { 0x10017000,        0x1000 },
-    [VIRT_UART1] =        { 0x10002000,         0x100 },
+    [VIRT_UART1] =        { 0x10016000,         0x100 },
     [VIRT_FW_CFG] =       { 0x10100000,          0x18 },
     [VIRT_FLASH] =        { 0x20000000,     0x4000000 },
     [VIRT_IMSIC_M] =      { 0x24000000, VIRT_IMSIC_MAX_SIZE },
@@ -1363,6 +1363,52 @@ static void create_fdt_rpmi_nodes(RISCVVirtState *s, int xport_id,
     }
 }
 
+/*
+ * Create RPMI hardware devices (shared memory, doorbell, FCM) without
+ * modifying the FDT. Used when a user-provided DTB already describes
+ * these devices.
+ */
+static void create_rpmi_devices(RISCVVirtState *s)
+{
+    MachineState *ms = MACHINE(s);
+    int i, base_hartid, hart_count,
+        rpmi_xports = riscv_socket_count(ms) + 1;
+    uint64_t harts_mask;
+
+    for (i = 0; i < rpmi_xports; i++) {
+        uint32_t shm_sz = s->memmap[VIRT_RPMI_SHMEM].size / rpmi_xports,
+                 db_sz = s->memmap[VIRT_RPMI_DOORBELL].size / rpmi_xports,
+                 fcm_sz = s->memmap[VIRT_RPMI_FCM].size / rpmi_xports;
+        uint64_t shm_base = s->memmap[VIRT_RPMI_SHMEM].base,
+                 db_base = s->memmap[VIRT_RPMI_DOORBELL].base,
+                 fcm_base = s->memmap[VIRT_RPMI_FCM].base;
+        uint32_t flags = 0;
+
+        if (i) {
+            base_hartid = riscv_socket_first_hartid(ms, i - 1);
+            if (base_hartid < 0) {
+                error_report("can't find hartid base for socket%d", i - 1);
+                exit(1);
+            }
+            hart_count = riscv_socket_hart_count(ms, i - 1);
+            if (hart_count < 0) {
+                error_report("can't find hart count for socket%d", i - 1);
+                exit(1);
+            }
+            flags = 1 << RPMI_XPORT_TYPE_SOCKET;
+            harts_mask = MAKE_64BIT_MASK(base_hartid, hart_count);
+        } else {
+            flags = 1 << RPMI_XPORT_TYPE_SOC;
+            harts_mask = 0;
+        }
+
+        riscv_rpmi_create(db_base + (db_sz * i),
+                          shm_base + (shm_sz * i), shm_sz,
+                          fcm_base + (fcm_sz * i), fcm_sz,
+                          harts_mask, flags, (void *)rpmi_clk);
+    }
+}
+
 static void finalize_fdt(RISCVVirtState *s)
 {
     MachineState *ms = MACHINE(s);
@@ -1728,6 +1774,13 @@ static void virt_machine_done(Notifier *notifier, void *data)
      */
     if (machine->dtb == NULL) {
         finalize_fdt(s);
+    } else if (s->have_rpmi) {
+        /*
+         * Even with a user-provided DTB, we need to create the RPMI
+         * hardware devices (shared memory RAM, doorbell MMIO, FCM RAM).
+         * The DTB is expected to already describe these devices.
+         */
+        create_rpmi_devices(s);
     }
 
     /*
