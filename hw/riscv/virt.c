@@ -1251,7 +1251,7 @@ static void create_fdt_rpmi_sysreset(RISCVVirtState *s, uint64_t shmem_base,
                                      uint32_t rpmi_mbox_handle)
 {
     char *name;
-    uint32_t sysreset_servicegrp =  2;
+    uint32_t sysreset_servicegrp = RPMI_SRVGRP_SYSTEM_RESET;
     MachineState *mc = MACHINE(s);
 
     name = g_strdup_printf("/soc/mailbox@%lx/sysreset@%lx",
@@ -1303,7 +1303,7 @@ static void create_fdt_rpmi_suspend(RISCVVirtState *s, uint64_t shmem_base,
                                     uint32_t rpmi_mbox_handle)
 {
     char *name;
-    uint32_t suspend_servicegrp =  3;
+    uint32_t suspend_servicegrp = RPMI_SRVGRP_SYSTEM_SUSPEND;
     MachineState *mc = MACHINE(s);
 
     name = g_strdup_printf("/soc/mailbox@%lx/suspend@%lx",
@@ -1321,7 +1321,7 @@ static void create_fdt_rpmi_hsm(RISCVVirtState *s, uint64_t shmem_base,
                                   uint32_t rpmi_mbox_handle)
 {
     char *name;
-    uint32_t rpmi_hsm_servicegrp =  4;
+    uint32_t rpmi_hsm_servicegrp = RPMI_SRVGRP_HSM;
     MachineState *mc = MACHINE(s);
 
     name = g_strdup_printf("/soc/mailbox@%lx/hsm@%lx",
@@ -1339,7 +1339,7 @@ static void create_fdt_rpmi_cppc(RISCVVirtState *s, uint64_t shmem_base,
                                  uint32_t rpmi_mbox_handle)
 {
     char *name;
-    uint32_t rpmi_cppc_servicegrp = 5;
+    uint32_t rpmi_cppc_servicegrp = RPMI_SRVGRP_CPPC;
     MachineState *mc = MACHINE(s);
 
     name = g_strdup_printf("/soc/mailbox@%lx/cppc_fp@%lx",

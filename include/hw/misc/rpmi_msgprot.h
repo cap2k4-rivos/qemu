@@ -27,53 +27,45 @@
 #define __RPMI_MSGPROT_H__
 
 /*
- * 31                                            0
- * +---------------------------------------------+
- * |                    TOKEN                    |
- * +---------+------------------+----------------+
- * |   FLAGS |  SERVICEGROUP_ID |    SERVICE_ID  |
- * +---------+------------------+----------------+
- * |                 DATA LENGTH                 |
- * +---------------------------------------------+
- * |                 DATA/PAYLOAD                |
- * +---------------------------------------------+
+ * RPMI Message Header (8 bytes):
+ *
+ *  7      6      5      4      3      2      1      0
+ * +------+------+------+------+------+------+------+------+
+ * |    TOKEN     |   DATALEN   | FLAGS|SVC_ID| SRVGRP_ID   |
+ * |   (le16)     |   (le16)    | (u8) | (u8) |   (le16)    |
+ * +------+------+------+------+------+------+------+------+
+ * |                 DATA/PAYLOAD                            |
+ * +--------------------------------------------------------+
  */
 
 /** Message Header Offset */
 #define RPMI_MSG_HDR_OFFSET                     (0x0)
-#define RPMI_MSG_HDR_SIZE                       (12)    /* bytes */
+#define RPMI_MSG_HDR_SIZE                       (8)     /* bytes */
 
-/** Token is unique message identifier in the system */
-#define RPMI_MSG_TOKEN_OFFSET                   (0x0)
-#define RPMI_MSG_TOKEN_SIZE                     (4)     /* bytes */
+/** Service Group ID: 16-bit LE at offset 0 */
+#define RPMI_MSG_SERVICEGROUP_ID_OFFSET         (0x0)
 
-/** Message Identity = Flags + Service Group ID + Service ID */
-#define RPMI_MSG_IDN_OFFSET                     (0x4)
-#define RPMI_MSG_IDN_SIZE                       (4)     /* bytes */
+/** Service ID: 8-bit at offset 2 */
+#define RPMI_MSG_SERVICE_ID_OFFSET              (0x2)
 
-#define RPMI_MSG_IDN_SERVICE_ID_POS             (0U)
-#define RPMI_MSG_IDN_SERVICE_ID_MASK            \
-        ((0xFF) << RPMI_MSG_IDN_SERVICE_ID_POS)
+/** Flags: 8-bit at offset 3 */
+#define RPMI_MSG_FLAGS_OFFSET                   (0x3)
 
-#define RPMI_MSG_IDN_SERVICEGROUP_ID_POS        (8U)
-#define RPMI_MSG_IDN_SERVICEGROUP_ID_MASK       \
-        ((0xFFFFF) << RPMI_MSG_IDN_SERVICEGROUP_ID_POS)
+#define RPMI_MSG_FLAGS_TYPE_POS                 (0U)
+#define RPMI_MSG_FLAGS_TYPE_MASK                (0x7U)
+#define RPMI_MSG_FLAGS_DOORBELL_POS             (3U)
+#define RPMI_MSG_FLAGS_DOORBELL_MASK            (0x1U << 3)
 
-#define RPMI_MSG_IDN_TYPE_POS                   (28U)
-#define RPMI_MSG_IDN_TYPE_MASK                  \
-        ((0x3) << RPMI_MSG_IDN_TYPE_POS)
+/** Data length: 16-bit LE at offset 4 */
+#define RPMI_MSG_DATALEN_OFFSET                 (0x4)
 
-#define RPMI_MSG_IDN_DOORBELL_POS               (30U)
-#define RPMI_MSG_IDN_DOORBELL_MASK              \
-        ((0x1) << RPMI_MSG_IDN_DOORBELL_POS)
-
-/** Data length field */
-#define RPMI_MSG_DATALEN_OFFSET                 (0x8)
-#define RPMI_MSG_DATALEN_SIZE                   (4)     /* bytes */
+/** Token: 16-bit LE at offset 6 */
+#define RPMI_MSG_TOKEN_OFFSET                   (0x6)
+#define RPMI_MSG_TOKEN_MASK                     (0xffffU)
 
 /** Data field */
-#define RPMI_MSG_DATA_OFFSET                    (0xc)
-#define RPMI_MSG_DATA_SIZE                      (52)    /* bytes */
+#define RPMI_MSG_DATA_OFFSET                    (0x8)
+#define RPMI_MSG_DATA_SIZE                      (56)    /* bytes (64 - 8) */
 
 /** Minimum message size Header + Data */
 #define RPMI_MSG_SIZE_MIN                       (RPMI_MSG_HDR_SIZE + \
@@ -83,6 +75,7 @@
 #define RPMI_NAME_CHARS_MAX                     (16)
 
 #define le32_t  int32_t
+#define le16_t  int16_t
 #define u64     uint64_t
 #define u32     uint32_t
 #define u16     uint16_t
@@ -97,9 +90,11 @@
 
 /** RPMI Message Header */
 struct rpmi_message_header {
-        le32_t token;
-        le32_t msgidn;
-        le32_t datalen;
+        le16_t servicegroup_id;
+        u8 service_id;
+        u8 flags;
+        le16_t datalen;
+        le16_t token;
 };
 
 /** RPMI Message */
@@ -123,41 +118,34 @@ enum rpmi_message_type {
 
 /** RPMI Error Types */
 enum rpmi_error {
-     /* Success */
-    RPMI_SUCCESS        = 0,
-     /* General fail */
-    RPMI_ERR_FAILED     = -1,
-    /* Service/feature not supported */
-    RPMI_ERR_NOTSUPP    = -2,
-    /* Invalid Parameter  */
-    RPMI_ERR_INVAL      = -3,
-    /* Insufficier permissions  */
-    RPMI_ERR_DENIED     = -4,
-    /* Requested resource not found */
-    RPMI_ERR_NOTFOUND   = -5,
-    /* Requested resource out of range */
-    RPMI_ERR_OUTOFRANGE = -6,
-    /* Resource limit reached */
-    RPMI_ERR_OUTOFRES   = -7,
-    /* Operation failed due to hardware issues  */
-    RPMI_ERR_HWFAULT    = -8,
-    /* System currently busy, retry later */
-    RPMI_ERR_BUSY = -9,
-    /* Operation timed out*/
-    RPMI_ERR_TIMEOUT = -10,
-    /* Error in communication, retry later */
-    RPMI_ERR_COMMS = -11,
-    /*
-     * Operation failed as it was already in progress or the state has changed
-     * already for which the operation was carried out.
-     */
-    RPMI_ERR_ALREADY = -12,
-    /* Error in implementsation which violates the specification version */
-    RPMI_ERR_IMPL = -13,
-    RPMI_ERR_RESERVED_START = -14,
-    RPMI_ERR_RESERVED_END = -127,
-    RPMI_ERR_VENDOR_START = -128,
+    RPMI_SUCCESS            = 0,
+    RPMI_ERR_FAILED         = -1,
+    RPMI_ERR_NOTSUPP        = -2,
+    RPMI_ERR_INVALID_PARAM  = -3,
+    RPMI_ERR_DENIED         = -4,
+    RPMI_ERR_INVALID_ADDR   = -5,
+    RPMI_ERR_ALREADY        = -6,
+    RPMI_ERR_EXTENSION      = -7,
+    RPMI_ERR_HW_FAULT       = -8,
+    RPMI_ERR_BUSY           = -9,
+    RPMI_ERR_INVALID_STATE  = -10,
+    RPMI_ERR_BAD_RANGE      = -11,
+    RPMI_ERR_TIMEOUT        = -12,
+    RPMI_ERR_IO             = -13,
+    RPMI_ERR_NO_DATA        = -14,
+    RPMI_ERR_RESERVED_START = -15,
+    RPMI_ERR_RESERVED_END   = -127,
+    RPMI_ERR_VENDOR_START   = -128,
 };
+
+/* Backward compatibility aliases for old error code names */
+#define RPMI_ERR_INVAL      RPMI_ERR_INVALID_PARAM
+#define RPMI_ERR_NOTFOUND   RPMI_ERR_INVALID_ADDR
+#define RPMI_ERR_OUTOFRANGE RPMI_ERR_BAD_RANGE
+#define RPMI_ERR_OUTOFRES   RPMI_ERR_BAD_RANGE
+#define RPMI_ERR_HWFAULT    RPMI_ERR_HW_FAULT
+#define RPMI_ERR_COMMS      RPMI_ERR_IO
+#define RPMI_ERR_IMPL       RPMI_ERR_EXTENSION
 
 /** RPMI Message Arguments */
 struct rpmi_message_args {
@@ -178,12 +166,16 @@ struct rpmi_message_args {
 /** RPMI ServiceGroups IDs */
 enum rpmi_servicegroup_id {
         RPMI_SRVGRP_ID_MIN = 0,
-        RPMI_SRVGRP_BASE = 0x00001,
-        RPMI_SRVGRP_SYSTEM_RESET = 0x00002,
-        RPMI_SRVGRP_SYSTEM_SUSPEND = 0x00003,
-        RPMI_SRVGRP_HSM = 0x00004,
-        RPMI_SRVGRP_CPPC = 0x00005,
-        RPMI_SRVGRP_CLOCK = 0x00007,
+        RPMI_SRVGRP_BASE = 0x0001,
+        RPMI_SRVGRP_SYSTEM_MSI = 0x0002,
+        RPMI_SRVGRP_SYSTEM_RESET = 0x0003,
+        RPMI_SRVGRP_SYSTEM_SUSPEND = 0x0004,
+        RPMI_SRVGRP_HSM = 0x0005,
+        RPMI_SRVGRP_CPPC = 0x0006,
+        RPMI_SRVGRP_VOLTAGE = 0x0007,
+        RPMI_SRVGRP_CLOCK = 0x0008,
+        RPMI_SRVGRP_DEVICE_POWER = 0x0009,
+        RPMI_SRVGRP_PERFORMANCE = 0x000A,
         RPMI_SRVGRP_ID_MAX_COUNT,
 };
 
@@ -223,16 +215,15 @@ enum rpmi_base_service_id {
         RPMI_BASE_SRV_GET_IMPLEMENTATION_VERSION = 0x02,
         RPMI_BASE_SRV_GET_IMPLEMENTATION_IDN = 0x03,
         RPMI_BASE_SRV_GET_SPEC_VERSION = 0x04,
-        RPMI_BASE_SRV_GET_HW_INFO = 0x05,
+        RPMI_BASE_SRV_GET_PLATFORM_INFO = 0x05,
         RPMI_BASE_SRV_PROBE_SERVICE_GROUP = 0x06,
         RPMI_BASE_SRV_GET_ATTRIBUTES = 0x07,
-        RPMI_BASE_SRV_SET_MSI = 0x08,
 };
 
 struct rpmi_base_get_attributes_resp {
         s32 status_code;
-#define RPMI_BASE_FLAGS_F0_EV_NOTIFY            (1U << 31)
-#define RPMI_BASE_FLAGS_F0_MSI_EN                       (1U << 30)
+#define RPMI_BASE_FLAGS_F0_EV_NOTIFY            (1U << 0)
+#define RPMI_BASE_FLAGS_F0_PRIVILEGE            (1U << 1)
         u32 f0;
         u32 f1;
         u32 f2;
@@ -242,41 +233,56 @@ struct rpmi_base_get_attributes_resp {
 /** RPMI System Reset ServiceGroup Service IDs */
 enum rpmi_system_reset_service_id {
         RPMI_SYSRST_SRV_ENABLE_NOTIFICATION = 0x01,
-        RPMI_SYSRST_SRV_GET_SYSTEM_RESET_ATTRIBUTES = 0x02,
+        RPMI_SYSRST_SRV_GET_ATTRIBUTES = 0x02,
         RPMI_SYSRST_SRV_SYSTEM_RESET = 0x03,
         RPMI_SYSRST_SRV_ID_MAX_COUNT,
 };
 
 /** RPMI System Reset types */
 enum rpmi_sysrst_reset_type {
-        RPMI_SYSRST_SHUTDOWN = 0,
-        RPMI_SYSRST_COLD_RESET = 1,
-        RPMI_SYSRST_WARM_RESET = 2,
-        RPMI_SYSRST_MAX_IDN_COUNT,
+        RPMI_SYSRST_TYPE_SHUTDOWN = 0,
+        RPMI_SYSRST_TYPE_COLD_REBOOT = 1,
+        RPMI_SYSRST_TYPE_WARM_REBOOT = 2,
+        RPMI_SYSRST_TYPE_MAX,
 };
+
+/* Backward compat aliases */
+#define RPMI_SYSRST_SHUTDOWN    RPMI_SYSRST_TYPE_SHUTDOWN
+#define RPMI_SYSRST_COLD_RESET  RPMI_SYSRST_TYPE_COLD_REBOOT
+#define RPMI_SYSRST_WARM_RESET  RPMI_SYSRST_TYPE_WARM_REBOOT
+#define RPMI_SYSRST_MAX_IDN_COUNT RPMI_SYSRST_TYPE_MAX
+#define RPMI_SYSRST_SRV_GET_SYSTEM_RESET_ATTRIBUTES RPMI_SYSRST_SRV_GET_ATTRIBUTES
 
 /** Response for system reset attributes */
 struct rpmi_sysrst_get_reset_attributes_resp {
         s32 status;
-#define RPMI_SYSRST_FLAGS_SUPPORTED_POS         (31)
-#define RPMI_SYSRST_FLAGS_SUPPORTED_MASK                \
-                        (1U << RPMI_SYSRST_FLAGS_SUPPORTED_POS)
+#define RPMI_SYSRST_ATTRS_FLAGS_RESETTYPE_POS   (1)
+#define RPMI_SYSRST_ATTRS_FLAGS_RESETTYPE_MASK  (1U << 1)
+/* Keep old name as alias */
+#define RPMI_SYSRST_FLAGS_SUPPORTED_POS         RPMI_SYSRST_ATTRS_FLAGS_RESETTYPE_POS
+#define RPMI_SYSRST_FLAGS_SUPPORTED_MASK        RPMI_SYSRST_ATTRS_FLAGS_RESETTYPE_MASK
         u32 flags;
 };
 
 /** RPMI System Suspend ServiceGroup Service IDs */
 enum rpmi_system_suspend_service_id {
         RPMI_SYSSUSP_SRV_ENABLE_NOTIFICATION = 0x01,
-        RPMI_SYSSUSP_SRV_GET_SYSTEM_SUSPEND_ATTRIBUTES = 0x02,
+        RPMI_SYSSUSP_SRV_GET_ATTRIBUTES = 0x02,
         RPMI_SYSSUSP_SRV_SYSTEM_SUSPEND = 0x03,
         RPMI_SYSSUSP_SRV_ID_MAX_COUNT,
 };
 
+/* Backward compat alias */
+#define RPMI_SYSSUSP_SRV_GET_SYSTEM_SUSPEND_ATTRIBUTES RPMI_SYSSUSP_SRV_GET_ATTRIBUTES
+
 /** Response for system suspend attributes */
 struct rpmi_syssusp_get_attr_resp {
         s32 status;
-#define RPMI_SYSSUSP_FLAGS_CUSTOM_RESUME_ADDR_SUPPORTED (1U << 31)
-#define RPMI_SYSSUSP_FLAGS_SUPPORTED                    (1U << 30)
+#define RPMI_SYSSUSP_ATTRS_FLAGS_SUSPENDTYPE    (1U)
+#define RPMI_SYSSUSP_ATTRS_FLAGS_RESUMEADDR     (1U << 1)
+/* Keep old names as aliases */
+#define RPMI_SYSSUSP_FLAGS_SUPPORTED                    RPMI_SYSSUSP_ATTRS_FLAGS_SUSPENDTYPE
+#define RPMI_SYSSUSP_FLAGS_CUSTOM_RESUME_ADDR_SUPPORTED RPMI_SYSSUSP_ATTRS_FLAGS_RESUMEADDR
         u32 flags;
 };
 
@@ -293,13 +299,13 @@ struct rpmi_syssusp_resp {
 /** RPMI HSM State Management ServiceGroup Service IDs */
 enum rpmi_cpu_hsm_service_id {
         RPMI_HSM_SRV_ENABLE_NOTIFICATION = 0x01,
-        RPMI_HSM_SRV_HART_START = 0x02,
-        RPMI_HSM_SRV_HART_STOP = 0x03,
-        RPMI_HSM_SRV_HART_SUSPEND = 0x04,
-        RPMI_HSM_SRV_GET_HART_STATUS = 0x05,
-        RPMI_HSM_SRV_GET_HART_LIST = 0x06,
-        RPMI_HSM_SRV_GET_SUSPEND_TYPES = 0x07,
-        RPMI_HSM_SRV_GET_SUSPEND_INFO = 0x08,
+        RPMI_HSM_SRV_GET_HART_STATUS = 0x02,
+        RPMI_HSM_SRV_GET_HART_LIST = 0x03,
+        RPMI_HSM_SRV_GET_SUSPEND_TYPES = 0x04,
+        RPMI_HSM_SRV_GET_SUSPEND_INFO = 0x05,
+        RPMI_HSM_SRV_HART_START = 0x06,
+        RPMI_HSM_SRV_HART_STOP = 0x07,
+        RPMI_HSM_SRV_HART_SUSPEND = 0x08,
         RPMI_HSM_SRV_ID_MAX_COUNT,
 };
 
@@ -385,7 +391,9 @@ struct rpmi_hsm_get_susp_info_req {
 struct rpmi_hsm_get_susp_info_resp {
         s32 status;
         u32 flags;
-#define RPMI_HSM_FLAGS_LOCAL_TIME_STOP     (1U << 31)
+#define RPMI_HSM_SUSPEND_INFO_FLAGS_TIMER_STOP  (1U)
+/* Keep old name as alias */
+#define RPMI_HSM_FLAGS_LOCAL_TIME_STOP  RPMI_HSM_SUSPEND_INFO_FLAGS_TIMER_STOP
         u32 entry_latency_us;
         u32 exit_latency_us;
         u32 wakeup_latency_us;
@@ -398,11 +406,15 @@ enum rpmi_cppc_service_id {
         RPMI_CPPC_SRV_PROBE_REG = 0x02,
         RPMI_CPPC_SRV_READ_REG = 0x03,
         RPMI_CPPC_SRV_WRITE_REG = 0x04,
-        RPMI_CPPC_SRV_GET_FAST_CHANNEL_ADDR = 0x05,
-        RPMI_CPPC_SRV_POKE_FAST_CHANNEL = 0x06,
+        RPMI_CPPC_SRV_GET_FAST_CHANNEL_REGION = 0x05,
+        RPMI_CPPC_SRV_GET_FAST_CHANNEL_OFFSET = 0x06,
         RPMI_CPPC_SRV_GET_HART_LIST = 0x07,
         RPMI_CPPC_SRV_MAX_COUNT,
 };
+
+/* Backward compat aliases */
+#define RPMI_CPPC_SRV_GET_FAST_CHANNEL_ADDR RPMI_CPPC_SRV_GET_FAST_CHANNEL_REGION
+#define RPMI_CPPC_SRV_POKE_FAST_CHANNEL     RPMI_CPPC_SRV_GET_FAST_CHANNEL_OFFSET
 
 struct rpmi_cppc_probe_req {
         u32 hart_id;
@@ -446,6 +458,8 @@ struct rpmi_cppc_get_fast_channel_addr_resp {
 #define RPMI_CPPC_FAST_CHANNEL_FLAGS_DB_WIDTH_MASK      \
                         (3U << RPMI_CPPC_FAST_CHANNEL_FLAGS_DB_WIDTH_POS)
 #define RPMI_CPPC_FAST_CHANNEL_FLAGS_DB_SUPPORTED       (1U << 0)
+#define RPMI_CPPC_FAST_CHANNEL_CPPC_MODE_POS            3
+#define RPMI_CPPC_FAST_CHANNEL_CPPC_MODE_MASK           (3U << 3)
         u32 flags;
         u32 addr_lo;
         u32 addr_hi;
@@ -476,7 +490,7 @@ struct rpmi_cppc_hart_list_resp {
 
 enum rpmi_clock_service_id {
     RPMI_CLK_SRV_ENABLE_NOTIFICATION = 0x01,
-    RPMI_CLK_SRV_GET_SYSTEM_CLOCKS = 0x02,
+    RPMI_CLK_SRV_GET_NUM_CLOCKS = 0x02,
     RPMI_CLK_SRV_GET_ATTRIBUTES = 0x03,
     RPMI_CLK_SRV_GET_SUPPORTED_RATES = 0x04,
     RPMI_CLK_SRV_SET_CONFIG = 0x05,
@@ -486,61 +500,50 @@ enum rpmi_clock_service_id {
     RPMI_CLK_SRV_ID_MAX_COUNT,
 };
 
+/* Backward compat alias */
+#define RPMI_CLK_SRV_GET_SYSTEM_CLOCKS  RPMI_CLK_SRV_GET_NUM_CLOCKS
+
 #define SET_TOKEN(msg, seq)         \
 ({                      \
     struct rpmi_message *m_mbuf = msg;  \
-    m_mbuf->header.token = htole32(seq);     \
+    m_mbuf->header.token = htole16((uint16_t)(seq));     \
 })
 
 #define GET_TOKEN(msg)              \
 ({                      \
     struct rpmi_message *m_mbuf = msg;  \
-    le32toh(m_mbuf->header.token);           \
+    (uint32_t)le16toh(m_mbuf->header.token);           \
 })
 
 #define SET_DATALEN(msg, dlen)              \
 ({                      \
     struct rpmi_message *m_mbuf = msg;  \
-    m_mbuf->header.datalen = htole32(dlen);           \
+    m_mbuf->header.datalen = htole16((uint16_t)(dlen));           \
 })
 
 #define GET_DATALEN(msg)              \
 ({                      \
     struct rpmi_message *m_mbuf = msg;  \
-    le32toh(m_mbuf->header.datalen);           \
-})
-
-#define GET_MSGIDN(msg)              \
-({                      \
-    struct rpmi_message *m_mbuf = msg;  \
-    le32toh(m_mbuf->header.msgidn);           \
-})
-
-#define SET_MSGIDN(msg, l_msgidn)              \
-({                      \
-    struct rpmi_message *m_mbuf = msg;  \
-    m_mbuf->header.msgidn = htole32(l_msgidn);           \
+    (uint32_t)le16toh(m_mbuf->header.datalen);           \
 })
 
 #define GET_MESSAGE_TYPE(msg)                           \
 ({                                      \
-    uint32_t m_msgidn = *(uint32_t *)((char *)msg + RPMI_MSG_IDN_OFFSET);   \
-    le32toh((uint32_t)((m_msgidn & RPMI_MSG_IDN_TYPE_MASK) >>           \
-              RPMI_MSG_IDN_TYPE_POS));               \
+    struct rpmi_message *m_mbuf = msg;  \
+    (uint32_t)((m_mbuf->header.flags & RPMI_MSG_FLAGS_TYPE_MASK) >>  \
+               RPMI_MSG_FLAGS_TYPE_POS);                \
 })
 
 #define GET_SERVICE_ID(msg)                         \
 ({                                      \
-    uint32_t m_msgidn = *(uint32_t *)((char *)msg + RPMI_MSG_IDN_OFFSET);   \
-    le32toh((uint32_t)((m_msgidn & RPMI_MSG_IDN_SERVICE_ID_MASK) >>         \
-                    RPMI_MSG_IDN_SERVICE_ID_POS));       \
+    struct rpmi_message *m_mbuf = msg;  \
+    (uint32_t)(m_mbuf->header.service_id);                \
 })
 
 #define GET_SERVICEGROUP_ID(msg)                        \
 ({                                      \
-    uint32_t m_msgidn = *(uint32_t *)((char *)msg + RPMI_MSG_IDN_OFFSET);   \
-    le32toh((uint32_t)((m_msgidn & RPMI_MSG_IDN_SERVICEGROUP_ID_MASK) >>    \
-                    RPMI_MSG_IDN_SERVICEGROUP_ID_POS));  \
+    struct rpmi_message *m_mbuf = msg;  \
+    (uint32_t)le16toh(m_mbuf->header.servicegroup_id);    \
 })
 
 /**
@@ -549,7 +552,6 @@ enum rpmi_clock_service_id {
  * @srvgrpid: service group id
  * @srvid: service id
  * @token: message token
- * @entityid: entity id
  * @dlen: data/payload size
  * @dbuf: buffer with data
  * @msgbuf: rpmi message buffer

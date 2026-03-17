@@ -27,6 +27,7 @@
 
 #include "hw/core/sysbus.h"
 #include "qom/object.h"
+#include "hw/misc/rpmi_msgprot.h"
 
 #define TYPE_RISCV_RPMI "riscv.riscv.rpmi"
 
@@ -44,7 +45,7 @@ DECLARE_INSTANCE_CHECKER(RiscvRpmiState, RISCV_RPMI,
 
 #define RPMI_QUEUE_SIZE 0x400
 #define RPMI_QUEUE_SLOT_SIZE 64
-#define RPMI_QUEUE_NUM_SLOTS ((RPMI_QUEUE_SIZE / RPMI_QUEUE_SLOT_SIZE) - 1)
+#define RPMI_QUEUE_NUM_SLOTS ((RPMI_QUEUE_SIZE / RPMI_QUEUE_SLOT_SIZE) - 2)
 #define RPMI_DBREG_SIZE 0x4
 #define RPMI_NUM_QUEUES (4)
 #define RPMI_NUM_REGS (RPMI_NUM_QUEUES + 1)

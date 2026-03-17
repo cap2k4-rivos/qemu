@@ -33,41 +33,57 @@
 #include "hw/riscv/numa.h"
 #include "riscv_rpmi_transport.h"
 
-/* This shared memory is stored in  lttle endian format */
-struct smq_queue {
-    volatile int32_t readidx;
-    volatile int32_t writeidx;
-    /*
-     * making this like an array makes it behave like a
-     * array name which does not change when you try to
-     * change and which does not move when you add or
-     * subtract. It does not occupy memory also. Now this
-     * is the alias to the buffer address which can now be
-     * used as an array with proper typecasting.
-     */
-     uint8_t buffer[RPMI_QUEUE_SIZE - 8];
+/*
+ * Queue layout matching OpenSBI's rpmi_shmem transport:
+ *
+ * Slot 0: HEAD pointer (le32_t at byte offset 0 of the slot)
+ * Slot 1: TAIL pointer (le32_t at byte offset 0 of the slot)
+ * Slot 2..N: Message slots
+ *
+ * Each slot is RPMI_QUEUE_SLOT_SIZE bytes.
+ * Total queue size = RPMI_QUEUE_SIZE bytes.
+ */
+
+#define RPMI_QUEUE_HEAD_SLOT    0
+#define RPMI_QUEUE_TAIL_SLOT    1
+#define RPMI_QUEUE_HEADER_SLOTS 2
+
+/* Raw queue buffer - interpreted slot-by-slot */
+struct smq_queue_raw {
+    uint8_t data[RPMI_QUEUE_SIZE];
 };
 
 struct smq_queue_ctx {
     unsigned int queue_id;
     size_t slot_size;
-    size_t num_slots;
+    size_t num_slots;   /* number of DATA slots (excluding head/tail slots) */
     /* Type of queue - REQ or ACK */
     enum rpmi_queue_type queue_type;
     /* Is message available in queue */
     bool message_pending;
-    /*
-     * config of the queue, like memory base addresses,
-     * which will come from configuration file statically
-     * in the actual code. Keeping the pointer here because
-     * we dont know what config attribute may have which
-     * we are not initializing with but need later
-     */
-    struct smq_queue *queue;
+    struct smq_queue_raw *queue;
 };
 
+/* Helpers to access head/tail pointers within the raw queue */
+static inline volatile int32_t *smq_head_ptr(struct smq_queue_ctx *qctx)
+{
+    return (volatile int32_t *)(qctx->queue->data +
+                                RPMI_QUEUE_HEAD_SLOT * qctx->slot_size);
+}
+
+static inline volatile int32_t *smq_tail_ptr(struct smq_queue_ctx *qctx)
+{
+    return (volatile int32_t *)(qctx->queue->data +
+                                RPMI_QUEUE_TAIL_SLOT * qctx->slot_size);
+}
+
+static inline void *smq_slot_ptr(struct smq_queue_ctx *qctx, int idx)
+{
+    return qctx->queue->data +
+           (RPMI_QUEUE_HEADER_SLOTS + idx) * qctx->slot_size;
+}
+
 /* Main structure for the complete shared memory queues data structure */
-/* main structure for representing the group of queues and their attributes */
 struct rpmi_xport_ctx {
     char name[32];
     hwaddr shm_base;
@@ -78,7 +94,7 @@ struct rpmi_xport_ctx {
     uint32_t queue_count;
     void *clock_data;
     struct smq_queue_ctx queue_ctx_table[RPMI_QUEUE_IDX_MAX_COUNT];
-    struct smq_queue queue_buf[RPMI_NUM_QUEUES];
+    struct smq_queue_raw queue_buf[RPMI_NUM_QUEUES];
 };
 
 #define RPMI_MAX_TRANSPORTS 16
@@ -115,6 +131,9 @@ void rpmi_init_transport(int xport_id, hwaddr shm_addr, hwaddr reg_addr,
 {
     struct rpmi_xport_ctx *xport_ctx = &rpmi_xports[xport_id];
     int q;
+    /* Number of data slots = total slots - 2 header slots */
+    size_t num_data_slots = (RPMI_QUEUE_SIZE / RPMI_QUEUE_SLOT_SIZE)
+                            - RPMI_QUEUE_HEADER_SLOTS;
 
     sprintf(xport_ctx->name, "rpmi.xport.%02d", xport_id);
     xport_ctx->shm_base = shm_addr;
@@ -126,9 +145,8 @@ void rpmi_init_transport(int xport_id, hwaddr shm_addr, hwaddr reg_addr,
     for (q = 0; q < RPMI_NUM_QUEUES; q++) {
         xport_ctx->queue_ctx_table[q].queue_id = q;
         xport_ctx->queue_ctx_table[q].slot_size = RPMI_QUEUE_SLOT_SIZE;
-        xport_ctx->queue_ctx_table[q].num_slots = RPMI_QUEUE_NUM_SLOTS;
+        xport_ctx->queue_ctx_table[q].num_slots = num_data_slots;
         xport_ctx->queue_ctx_table[q].queue = &xport_ctx->queue_buf[q];
-
     }
 
     xport_ctx->harts_mask = harts_mask;
@@ -163,54 +181,47 @@ static struct smq_queue_ctx *__get_queue_ctx(unsigned int xport_id,
 
 static bool __smq_queue_full(struct smq_queue_ctx *qctx)
 {
-    return ((le32toh(qctx->queue->writeidx) + 1) % (qctx->num_slots)
-            == le32toh(qctx->queue->readidx)) ? true : false;
+    int32_t head = le32toh(*smq_head_ptr(qctx));
+    int32_t tail = le32toh(*smq_tail_ptr(qctx));
+    return ((tail + 1) % qctx->num_slots) == head;
 }
 
 static bool __smq_queue_empty(struct smq_queue_ctx *qctx)
 {
-    return (le32toh(qctx->queue->readidx) == le32toh(qctx->queue->writeidx)) ?
-        true :  false;
+    int32_t head = le32toh(*smq_head_ptr(qctx));
+    int32_t tail = le32toh(*smq_tail_ptr(qctx));
+    return head == tail;
 }
 
 static int __smq_dequeue(struct smq_queue_ctx *qctx, void *data)
 {
+    int32_t head;
+
     if (__smq_queue_empty(qctx)) {
-        return RPMI_ERR_NOTFOUND;
+        return RPMI_ERR_NO_DATA;
     }
 
-    memcpy(data, (char *)qctx->queue->buffer +
-            (le32toh(qctx->queue->readidx) * qctx->slot_size),
-            qctx->slot_size);
+    head = le32toh(*smq_head_ptr(qctx));
+    memcpy(data, smq_slot_ptr(qctx, head), qctx->slot_size);
+    *smq_head_ptr(qctx) = htole32((head + 1) % qctx->num_slots);
 
-    qctx->queue->readidx = htole32((le32toh(qctx->queue->readidx) + 1) %
-                        qctx->num_slots);
-    /*
-     * TODO: Need to make arch generic function
-     * which invokes arch specific barrier
-     */
     smp_wmb();
-
     return RPMI_SUCCESS;
 }
 
 static int __smq_enqueue(struct smq_queue_ctx *qctx, void *data)
 {
+    int32_t tail;
+
     if (__smq_queue_full(qctx)) {
-        return RPMI_ERR_OUTOFRES;
+        return RPMI_ERR_BAD_RANGE;
     }
-    memcpy((char *)qctx->queue->buffer +
-            (le32toh(qctx->queue->writeidx) * qctx->slot_size),
-                        data, qctx->slot_size);
 
-    qctx->queue->writeidx = htole32((le32toh(qctx->queue->writeidx) + 1) %
-                        qctx->num_slots);
-    /*
-     * TODO: Need to make arch generic function
-     * which invokes arch specific barrier
-     */
+    tail = le32toh(*smq_tail_ptr(qctx));
+    memcpy(smq_slot_ptr(qctx, tail), data, qctx->slot_size);
+    *smq_tail_ptr(qctx) = htole32((tail + 1) % qctx->num_slots);
+
     smp_wmb();
-
     return RPMI_SUCCESS;
 }
 
@@ -220,7 +231,7 @@ __UNUSED__ static int smq_is_empty(unsigned int xport_id, unsigned int queue_id)
 
     qctx = __get_queue_ctx(xport_id, queue_id);
     if (!qctx) {
-        return RPMI_ERR_NOTFOUND;
+        return RPMI_ERR_INVALID_ADDR;
     }
 
     return RPMI_SUCCESS;
@@ -234,13 +245,13 @@ int smq_dequeue(unsigned int xport_id, unsigned int queue_id, void *data)
 
     if ((queue_id > xport_ctx->queue_count) || !data) {
         printf("smq_dequeue(): queue_id or data invalid\n");
-        return RPMI_ERR_INVAL;
+        return RPMI_ERR_INVALID_PARAM;
     }
 
     qctx = __get_queue_ctx(xport_id, queue_id);
     if (!qctx) {
         printf("smq_dequeue(): error in getting the queue context\n");
-        return RPMI_ERR_NOTFOUND;
+        return RPMI_ERR_INVALID_ADDR;
     }
 
     ret = __smq_dequeue(qctx, data);
@@ -261,14 +272,14 @@ int smq_enqueue(unsigned int xport_id, unsigned int queue_id, void *data)
         qemu_log_mask(LOG_GUEST_ERROR,
                 "smq_enqueue(): queue_id or data invalid, xport)id: %x, qid: %x(max: %d), data: %p\n",
                 xport_id, queue_id, xport_ctx->queue_count, data);
-        return RPMI_ERR_INVAL;
+        return RPMI_ERR_INVALID_PARAM;
     }
 
     qctx = __get_queue_ctx(xport_id, queue_id);
     if (!qctx) {
         qemu_log_mask(LOG_GUEST_ERROR,
                 "smq_enqueue(): error in getting the queue context\n");
-        return RPMI_ERR_NOTFOUND;
+        return RPMI_ERR_INVALID_ADDR;
     }
 
     ret = __smq_enqueue(qctx, data);
@@ -286,16 +297,11 @@ void rpmi_pack_message(uint32_t type, uint32_t srvgrpid,
         uint32_t srvid, uint32_t token, uint32_t dlen, void *dbuf,
         struct rpmi_message *msgbuf)
 {
-    uint32_t l_msgidn, l_srvid, l_srvgrpid, l_type;
-    /* Pack Message Identifier */
-    l_srvgrpid = (srvgrpid << RPMI_MSG_IDN_SERVICEGROUP_ID_POS) &
-        RPMI_MSG_IDN_SERVICEGROUP_ID_MASK;
-    l_srvid = (srvid << RPMI_MSG_IDN_SERVICE_ID_POS) &
-        RPMI_MSG_IDN_SERVICE_ID_MASK;
-    l_type = (type << RPMI_MSG_IDN_TYPE_POS) & RPMI_MSG_IDN_TYPE_MASK;
-    l_msgidn = l_srvgrpid | l_srvid | l_type;
-
-    SET_MSGIDN(msgbuf, l_msgidn);
+    /* Pack new-format header fields */
+    msgbuf->header.servicegroup_id = htole16((uint16_t)srvgrpid);
+    msgbuf->header.service_id = (uint8_t)srvid;
+    msgbuf->header.flags = (uint8_t)((type & RPMI_MSG_FLAGS_TYPE_MASK)
+                                     << RPMI_MSG_FLAGS_TYPE_POS);
     SET_DATALEN(msgbuf, dlen);
     SET_TOKEN(msgbuf, token);
 
@@ -310,11 +316,10 @@ void dump_rpmi_msg(unsigned int xport_id, struct rpmi_message *msg)
 {
     qemu_log_mask(LOG_GUEST_ERROR, "%s:  rpmi msg data:\n", __func__);
     qemu_log_mask(LOG_GUEST_ERROR,
-            "%s: xport_id: %d, token: %d,  idn: %x, datalen: %x,"
+            "%s: xport_id: %d, token: %d, datalen: %x,"
             "type: %x, svc_id: %x, svc_grp_id: %x\n", __func__,
             xport_id,
             GET_TOKEN(msg),
-            GET_MSGIDN(msg),
             GET_DATALEN(msg),
             GET_MESSAGE_TYPE(msg),
             GET_SERVICE_ID(msg),
@@ -352,7 +357,7 @@ int handle_rpmi_msg(struct rpmi_message *msg, int xport_id)
     case RPMI_SRVGRP_SYSTEM_SUSPEND:
         handle_rpmi_grp_suspend(msg, xport_id);
         break;
-    
+
     case RPMI_SRVGRP_CLOCK:
         handle_rpmi_grp_clock(msg, xport_id);
         break;
