@@ -155,7 +155,7 @@ int handle_rpmi_grp_base(struct rpmi_message *msg, int xport_id)
         resp_dlen = sizeof(resp_data.get_spec_ver);
         break;
 
-    case RPMI_BASE_SRV_GET_HW_INFO:
+    case RPMI_BASE_SRV_GET_PLATFORM_INFO:
         resp_data.hw_info.vendor_id = VMS_BASE_VENDOR_ID;
         resp_data.hw_info.hw_id_len = 4;
         resp_data.hw_info.hw_id[0] = VMS_BASE_IMPL_ID;
@@ -173,17 +173,9 @@ int handle_rpmi_grp_base(struct rpmi_message *msg, int xport_id)
         break;
 
     case RPMI_BASE_SRV_GET_ATTRIBUTES:
-        resp_data.attrs.f0 = RPMI_BASE_FLAGS_F0_MSI_EN |
-            RPMI_BASE_FLAGS_F0_EV_NOTIFY;
+        resp_data.attrs.f0 = RPMI_BASE_FLAGS_F0_EV_NOTIFY |
+            RPMI_BASE_FLAGS_F0_PRIVILEGE;
         resp_dlen = sizeof(resp_data.attrs);
-        break;
-
-    case RPMI_BASE_SRV_SET_MSI:
-        g_puc_msi_data.addr_h = le32toh(req_data[0]);
-        g_puc_msi_data.addr_l = le32toh(req_data[1]);
-        g_puc_msi_data.data = le32toh(req_data[2]);
-        resp_data.set_msi.status = 0;
-        resp_dlen = sizeof(resp_data.set_msi);
         break;
 
     default:
