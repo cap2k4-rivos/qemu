@@ -22,15 +22,15 @@
   */
 
 #include "qemu/osdep.h"
-#include "hw/sysbus.h"
+#include "hw/core/sysbus.h"
 #include "qapi/error.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
-#include "sysemu/runstate.h"
+#include "system/runstate.h"
 #include "target/riscv/cpu.h"
 #include "hw/riscv/numa.h"
 #include "hw/misc/riscv_rpmi.h"
-#include "exec/address-spaces.h"
+#include "system/address-spaces.h"
 #include "riscv_rpmi_transport.h"
 
 typedef union rpmi_hsm_response_data_u {
@@ -156,7 +156,7 @@ int handle_rpmi_grp_hsm(struct rpmi_message *msg, int xport_id)
             resp_data.stop.status = -1;
         } else {
             hart_states[cpu->cpu_index] = RPMI_HSM_STATE_STOP_PENDING;
-            env = cpu->env_ptr;
+            env = &RISCV_CPU(cpu)->env;
             assert(env);
             riscv_set_wfi_cb(env, execute_rpmi_hsm_stop);
             resp_data.stop.status = 0;
@@ -189,7 +189,7 @@ int handle_rpmi_grp_hsm(struct rpmi_message *msg, int xport_id)
     case RPMI_HSM_SRV_GET_HART_LIST:
        {
         uint64_t harts_mask =  rpmi_get_harts_mask(xport_id);
-        uint32_t hart_id, skip_count = req_data[0];
+        uint32_t skip_count = req_data[0];
         int i, returned = 0, remaining = 0;
 
         hart_id = 0;

@@ -22,13 +22,13 @@
   */
 
 #include "qemu/osdep.h"
-#include "hw/sysbus.h"
+#include "hw/core/sysbus.h"
 #include "qapi/error.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
-#include "sysemu/runstate.h"
+#include "system/runstate.h"
 #include "hw/misc/riscv_rpmi.h"
-#include "exec/address-spaces.h"
+#include "system/address-spaces.h"
 #include "riscv_rpmi_transport.h"
 
 typedef union rpmi_reset_req_data_u {
