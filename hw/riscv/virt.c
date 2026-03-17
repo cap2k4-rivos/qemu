@@ -1277,7 +1277,7 @@ static void create_fdt_rpmi_clock(RISCVVirtState *s, uint64_t shmem_base,
                                   uint32_t rpmi_mbox_handle)
 {
     char *name;
-    uint32_t clock_servicegrp =  7;
+    uint32_t clock_servicegrp = RPMI_SRVGRP_CLOCK;
     MachineState *mc = MACHINE(s);
 
     name = g_strdup_printf("/soc/mailbox@%lx/clock@%lx",
