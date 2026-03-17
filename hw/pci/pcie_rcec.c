@@ -22,11 +22,10 @@
 #include "qemu/units.h"
 #include "qemu/module.h"
 #include "qemu/range.h"
-#include "sysemu/sysemu.h"
-#include "hw/hw.h"
+#include "qapi/error.h"
 #include "hw/pci/pci.h"
 #include "hw/pci/pci_device.h"
-#include "hw/qdev-properties.h"
+#include "hw/core/qdev-properties.h"
 #include "migration/vmstate.h"
 
 #define TYPE_RCEC_DEVICE "pcie-rcec"
@@ -64,15 +63,19 @@ static void pcie_rcec_ep_cap_init(PCIDevice *dev, uint8_t cap_ver, uint16_t offs
 
 static void pcie_rcec_realize(PCIDevice *pci_dev, Error **errp)
 {
-    if (pcie_rcec_cap_init(pci_dev, PCIE_RCEC_EXP_CAP_OFF) < 0)
-        hw_error("Failed to initialize RCEC express capability");
+    if (pcie_rcec_cap_init(pci_dev, PCIE_RCEC_EXP_CAP_OFF) < 0) {
+        error_setg(errp, "Failed to initialize RCEC express capability");
+        return;
+    }
 
     pcie_rcec_ep_cap_init(pci_dev, PCI_RCEC_EP_VER, PCIE_RCEC_EP_ECAP_OFF,
         PCI_RCEC_EP_SIZEOF, errp);
 
     if (pcie_aer_init(pci_dev, PCI_ERR_VER, PCIE_RCEC_AER_ECAP_OFF,
-        PCI_ERR_SIZEOF, errp) < 0)
-        hw_error("Failed to initialize RCEC AER capability");
+        PCI_ERR_SIZEOF, errp) < 0) {
+        error_setg(errp, "Failed to initialize RCEC AER capability");
+        return;
+    }
 }
 
 static const VMStateDescription vmstate_rcec = {
@@ -85,7 +88,7 @@ static const VMStateDescription vmstate_rcec = {
     }
 };
 
-static void rcec_class_init(ObjectClass *klass, void *data)
+static void rcec_class_init(ObjectClass *klass, const void *data)
 {
     PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
     DeviceClass *dc = DEVICE_CLASS(klass);

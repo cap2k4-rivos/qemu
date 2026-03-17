@@ -22,14 +22,14 @@
   */
 
 #include "qemu/osdep.h"
-#include "hw/sysbus.h"
+#include "hw/core/sysbus.h"
 #include "qapi/error.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
-#include "sysemu/runstate.h"
+#include "system/runstate.h"
 #include "target/riscv/cpu.h"
 #include "hw/misc/riscv_rpmi.h"
-#include "exec/address-spaces.h"
+#include "system/address-spaces.h"
 #include "hw/riscv/numa.h"
 #include "riscv_rpmi_transport.h"
 
@@ -201,7 +201,7 @@ int handle_rpmi_grp_cppc(struct rpmi_message *msg, int xport_id)
             uint64_t mcycle = 50;
             uint64_t desired_perf;
 
-            env = cpu->env_ptr;
+            env = &RISCV_CPU(cpu)->env;
             mcycle = helper_csrr(env, CSR_MCYCLE);
             if (SBI_CPPC_REFERENCE_CTR == reg_id) {
                 data = mcycle;
@@ -264,7 +264,7 @@ int handle_rpmi_grp_cppc(struct rpmi_message *msg, int xport_id)
     case RPMI_CPPC_SRV_GET_HART_LIST:
 	{
         uint64_t harts_mask =  rpmi_get_harts_mask(xport_id);
-        uint32_t hart_id, skip_count = req_data[0];
+        uint32_t skip_count = req_data[0];
         int i, returned = 0, remaining = 0;
 
         hart_id = 0;

@@ -25,7 +25,7 @@
 #ifndef HW_riscv_rpmi_H
 #define HW_riscv_rpmi_H
 
-#include "hw/sysbus.h"
+#include "hw/core/sysbus.h"
 #include "qom/object.h"
 
 #define TYPE_RISCV_RPMI "riscv.riscv.rpmi"

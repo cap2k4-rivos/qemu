@@ -22,14 +22,14 @@
   */
 
 #include "qemu/osdep.h"
-#include "hw/sysbus.h"
+#include "hw/core/sysbus.h"
 #include "qapi/error.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
 #include "target/riscv/cpu.h"
-#include "sysemu/runstate.h"
+#include "system/runstate.h"
 #include "hw/misc/riscv_rpmi.h"
-#include "exec/address-spaces.h"
+#include "system/address-spaces.h"
 #include "riscv_rpmi_transport.h"
 
 typedef union rpmi_suspend_response_data_u {
@@ -145,7 +145,7 @@ int handle_rpmi_grp_suspend(struct rpmi_message *msg, int xport_id)
         case RPMI_SYSSUSP_SHUTDOWN:
 	{
             CPUState *cpu = cpu_by_arch_id(srv_data->hart_id);
-            CPURISCVState *env = cpu ? cpu->env_ptr : NULL;
+            CPURISCVState *env = cpu ? &RISCV_CPU(cpu)->env : NULL;
 
             g_puc_suspend_data.sleep_state = RPMI_SYSSUSP_SHUTDOWN;
             g_puc_suspend_data.addr_l = le32toh(srv_data->resume_addr_lo);

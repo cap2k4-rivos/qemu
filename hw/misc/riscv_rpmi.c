@@ -23,8 +23,8 @@
 #include "qemu/log.h"
 #include "qemu/timer.h"
 #include "hw/misc/riscv_rpmi.h"
-#include "exec/address-spaces.h"
-#include "hw/qdev-properties.h"
+#include "system/address-spaces.h"
+#include "hw/core/qdev-properties.h"
 #include "hw/misc/riscv_rpmi.h"
 #include "hw/misc/riscv_rpmi_transport.h"
 
@@ -89,11 +89,10 @@ static const MemoryRegionOps riscv_rpmi_ops = {
     }
 };
 
- static Property riscv_rpmi_properties[] = {
-     DEFINE_PROP_UINT64("harts-mask", RiscvRpmiState, harts_mask, 0),
-     DEFINE_PROP_UINT32("flags", RiscvRpmiState, flags, false),
-     DEFINE_PROP_END_OF_LIST(),
- };
+static const Property riscv_rpmi_properties[] = {
+    DEFINE_PROP_UINT64("harts-mask", RiscvRpmiState, harts_mask, 0),
+    DEFINE_PROP_UINT32("flags", RiscvRpmiState, flags, false),
+};
 
  static void riscv_rpmi_realize(DeviceState *dev, Error **errp)
  {
@@ -110,7 +109,7 @@ static const MemoryRegionOps riscv_rpmi_ops = {
                qemu_clock_get_us(QEMU_CLOCK_HOST) + FCM_CHECK_TIME);
  }
 
-static void riscv_rpmi_class_init(ObjectClass *klass, void *data)
+static void riscv_rpmi_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 

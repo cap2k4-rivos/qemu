@@ -23,13 +23,13 @@
   */
 
 #include "qemu/osdep.h"
-#include "hw/sysbus.h"
+#include "hw/core/sysbus.h"
 #include "qapi/error.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
-#include "sysemu/runstate.h"
-#include "exec/address-spaces.h"
-#include "hw/qdev-core.h"
+#include "system/runstate.h"
+#include "system/address-spaces.h"
+#include "hw/core/qdev.h"
 #include "hw/riscv/numa.h"
 #include "riscv_rpmi_transport.h"
 
